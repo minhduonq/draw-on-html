@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draw on HTML</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bar: #f3f4f1; --bar-line: #d5d8d1; --ink: #20272b; --ink-2: #5c666b;
+    --hover: #e4e7e0; --desk: #e9ebe6; --paper: #ffffff; --red: #d92d27; --focus: #1f6fe5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bar: #23292c; --bar-line: #3a4246; --ink: #eceeea; --ink-2: #a3adb1;
+      --hover: #323a3e; --desk: #1a1f21; --paper: #262d30; --red: #ff6a61; --focus: #7db0ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--desk); color: var(--ink);
+         font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; border-radius: 6px; }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+  /* Toolbar */
+  #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 5px 12px;
+         background: var(--bar); border-bottom: 1px solid var(--bar-line); }
+  .grp { display: flex; align-items: center; gap: 2px; }
+  #file { flex: 1 1 150px; min-width: 0; gap: 8px; }
+  #name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #state { flex: none; color: var(--ink-2); font-size: 12px; }
+  #right { flex: 1 1 150px; justify-content: flex-end; }
+  .tool { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 54px;
+          padding: 5px 5px 4px; font-size: 11.5px; line-height: 1.25; border-bottom: 3px solid transparent; }
+  .tool svg, .ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8;
+                        stroke-linecap: round; stroke-linejoin: round; display: block; }
+  .tool[aria-pressed=true] { background: var(--hover); border-bottom-color: var(--now, var(--ink)); font-weight: 600; }
+  .ico { padding: 8px; }
+  .sw { width: 28px; height: 28px; padding: 5px; border-radius: 50%; }
+  .sw i { display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px #0003, 0 0 0 1px #fff3; }
+  .sw[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+  .wd { width: 30px; height: 28px; display: grid; place-items: center; }
+  .wd i { display: block; width: 18px; height: var(--h); border-radius: 9px; background: currentColor; }
+  .wd[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+  .main { padding: 7px 16px; font-weight: 600; background: var(--ink); color: var(--bar); }
+  .main:hover:not(:disabled) { background: var(--ink); opacity: .86; }
+  .ghost { padding: 6px 12px; border: 1px solid var(--bar-line); white-space: nowrap; }
+  @media (max-width: 1240px) { .tool span { display: none; } .tool { min-width: 38px; } }
+
+  #frame { flex: 1; width: 100%; border: 0; background: #fff; min-height: 0; color-scheme: light; }
+
+  /* Start screen */
+  #start { flex: 1; display: grid; place-items: center; padding: 32px 24px; overflow: auto; }
+  #start > div { width: min(680px, 100%); }
+  h1 { margin: 0 0 14px; font-size: clamp(28px, 5vw, 42px); line-height: 1.3; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+  h1 .mk { position: relative; white-space: nowrap; }
+  h1 .mk svg { position: absolute; overflow: visible; fill: none; stroke: var(--red); stroke-width: 3.5; stroke-linecap: round; pointer-events: none; }
+  h1 .o svg { left: -9%; top: -8%; width: 118%; height: 116%; }
+  h1 .u svg { left: 0; bottom: -1px; width: 100%; height: 8px; }
+  #start p { margin: 0; color: var(--ink-2); font-size: 16px; max-width: 56ch; }
+  #drop { margin: 28px 0 18px; padding: 40px 24px; background: var(--paper); border: 2px dashed var(--bar-line); border-radius: 10px;
+          display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+  body.over #drop { border-color: var(--red); }
+  #drop .main { padding: 10px 24px; font-size: 16px; }
+  #start .fine { font-size: 14px; }
+
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(620px, calc(100vw - 32px));
+           display: flex; align-items: center; gap: 14px; padding: 11px 16px; border-radius: 8px;
+           background: #20272b; color: #f3f4f1; box-shadow: 0 6px 24px #0005; z-index: 9; }
+  #toast button { font-weight: 600; text-decoration: underline; padding: 2px 6px; white-space: nowrap; }
+  #toast button:hover { background: #fff2; }
+</style>
+</head>
+<body>
+
+<header id="bar" hidden>
+  <div class="grp" id="file">
+    <button class="ghost" id="open2">Open another file</button>
+    <span id="name"></span><span id="state" role="status"></span>
+  </div>
+  <div class="grp" id="tools" role="group" aria-label="Tools"></div>
+  <div class="grp" id="colors" role="group" aria-label="Color"></div>
+  <div class="grp" id="widths" role="group" aria-label="Line thickness"></div>
+  <div class="grp" id="right">
+    <button class="ico" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+    <button class="ico" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3"/></svg></button>
+    <button class="ico" id="clear" title="Clear all marks" aria-label="Clear all marks"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg></button>
+    <button class="main" id="save" title="Save (Ctrl+S)">Save</button>
+  </div>
+</header>
+
+<main id="start">
+  <div>
+    <h1><span class="mk o">Circle<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M62 3C30-1 3 6 2 20s26 19 52 18 45-8 44-20S72 2 40 4"/></svg></span>, <span class="mk u">underline<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M1 5C25 2 60 2 99 4"/></svg></span> and add notes right on your HTML reports</h1>
+    <p>Open a report, mark it up with your mouse, and save an HTML file with your marks already in it.</p>
+    <div id="drop">
+      <button class="main" id="open1">Choose an HTML file</button>
+      <span>or drag and drop it here</span>
+    </div>
+    <p class="fine">Your report stays on your computer and is never uploaded. The original file is left as it is, unless you choose to overwrite it when saving.</p>
+  </div>
+</main>
+
+<iframe id="frame" title="Report" hidden></iframe>
+<input type="file" id="pick" accept=".html,.htm,text/html" hidden>
+<div id="toast" role="status" hidden></div>
+
+<script>
+/* ============================================================================
+   The core: draws an overlay on top of the document in `win`.
+   This function must be self-contained: on save, its source is copied into the report
+   so that whoever opens the file sees the marks. Do not use variables from outside it.
+
+   Each mark is anchored to content (a piece of text or an element), not to page
+   coordinates, so it stays in the right place when the window width changes.
+   ========================================================================== */
+function createAnnotator(win, initial, opts) {
+  const doc = win.document, NS = 'http://www.w3.org/2000/svg', edit = !!opts.edit;
+  let shapes = initial || [], undo = [], redo = [];
+  let tool = 'ptr', style = { color: '#d92d27', width: 4 }, sel = null, act = null, editing = null, shown = true;
+  const cache = new Map(), nodes = new Map();
+
+  const host = doc.createElement('div');
+  host.style.cssText = 'all:initial;position:absolute;left:0;top:0;width:0;height:0;z-index:2147483646;pointer-events:none';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = '<style>' +
+    'svg{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}' +
+    'path{stroke-linecap:round;stroke-linejoin:round}g:not(.hl) path,.hl .hit{fill:none}' +
+    '#all{-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.hit{stroke:transparent;pointer-events:none}' +
+    '[data-tool=ptr] .hit,[data-tool=era] .hit{pointer-events:stroke;cursor:pointer}' +
+    '[data-tool=ptr] .hl .hit,[data-tool=era] .hl .hit{pointer-events:all}' +
+    '.on .hit{stroke:#1f6fe5;stroke-opacity:.28}' +
+    '.note{position:absolute;box-sizing:border-box;min-width:44px;max-width:260px;padding:7px 11px;background:#fffbe6;color:#20272b;' +
+    'border-left:4px solid;border-radius:2px 6px 6px 2px;box-shadow:0 1px 5px #0004;font:14px/1.45 "Segoe UI",system-ui,sans-serif;' +
+    'white-space:pre-wrap;overflow-wrap:break-word;outline:0;user-select:none}' +
+    '[data-tool=ptr] .note,[data-tool=era] .note{pointer-events:auto;cursor:pointer}' +
+    '.note.on{box-shadow:0 0 0 2px #1f6fe5}' +
+    '.note[contenteditable]{pointer-events:auto!important;cursor:text!important;user-select:text;min-width:170px;box-shadow:0 0 0 2px #1f6fe5}' +
+    '.note[contenteditable]:empty::before{content:"Type a note…";color:#7b7763}' +
+    '#tg{position:fixed;right:16px;bottom:16px;pointer-events:auto;padding:8px 14px;border:0;border-radius:18px;background:#20272b;color:#fff;' +
+    'font:600 13px "Segoe UI",system-ui,sans-serif;cursor:pointer;box-shadow:0 2px 10px #0005}' +
+    '@media print{#tg{display:none}}' +
+    '</style><div id="all"><svg><defs></defs></svg></div>';
+  const all = root.getElementById('all'), svg = root.querySelector('svg'), defs = root.querySelector('defs');
+  doc.documentElement.appendChild(host);
+
+  /* ---- geometry ---- */
+  const org = () => { const r = host.getBoundingClientRect(); return { x: r.left, y: r.top }; };
+  const bounds = pts => {
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (const [x, y] of pts) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }
+    return { x: a, y: b, w: c - a, h: d - b };
+  };
+  const union = rs => bounds(rs.flatMap(r => [[r.x, r.y], [r.x + r.w, r.y + r.h]]));
+  const box = r => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+  const n1 = v => Math.round(v * 10) / 10, n5 = v => Math.round(v * 1e5) / 1e5;
+
+  function pathFor(type, p) {
+    const P = i => n1(p[i][0]) + ' ' + n1(p[i][1]);
+    if (type === 'pen' || type === 'marker') {
+      let d = 'M' + P(0);
+      for (let i = 1; i < p.length - 1; i++)
+        d += 'Q' + P(i) + ' ' + n1((p[i][0] + p[i + 1][0]) / 2) + ' ' + n1((p[i][1] + p[i + 1][1]) / 2);
+      return d + 'L' + P(p.length - 1);
+    }
+    if (type === 'ellipse') {
+      const b = bounds(p), rx = n1(b.w / 2), ry = n1(b.h / 2), y = n1(b.y + b.h / 2);
+      return `M${n1(b.x)} ${y}A${rx} ${ry} 0 1 1 ${n1(b.x + b.w)} ${y}A${rx} ${ry} 0 1 1 ${n1(b.x)} ${y}Z`;
+    }
+    if (type === 'rect') { const b = bounds(p); return `M${n1(b.x)} ${n1(b.y)}h${n1(b.w)}v${n1(b.h)}h${n1(-b.w)}Z`; }
+    let d = 'M' + P(0) + 'L' + P(1);
+    if (type === 'arrow') {
+      const an = Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]);
+      const len = Math.min(18, Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) * .5);
+      for (const s of [-.5, .5]) d += `M${P(1)}L${n1(p[1][0] - len * Math.cos(an + s))} ${n1(p[1][1] - len * Math.sin(an + s))}`;
+    }
+    return d;
+  }
+  const rectsPath = rs => rs.map(r => `M${n1(r.x)} ${n1(r.y)}h${n1(r.w)}v${n1(r.h)}h${n1(-r.w)}Z`).join('');
+
+  /* ---- text in the report ---- */
+  function textNodes(el) {
+    const w = doc.createTreeWalker(el, 4), out = [];
+    for (let n; (n = w.nextNode());) if (!/^(script|style|noscript|textarea|template)$/i.test(n.parentNode.nodeName)) out.push(n);
+    return out;
+  }
+  function caret(x, y) {
+    let n, o;
+    if (doc.caretPositionFromPoint) { const c = doc.caretPositionFromPoint(x, y); if (c) { n = c.offsetNode; o = c.offset; } }
+    else { const c = doc.caretRangeFromPoint(x, y); if (c) { n = c.startContainer; o = c.startOffset; } }
+    return n && n.nodeType === 3 && doc.body.contains(n) ? { n, o } : null;
+  }
+  function onText(x, y) {
+    const c = caret(x, y); if (!c) return null;
+    const r = doc.createRange();
+    r.setStart(c.n, Math.max(0, c.o - 1)); r.setEnd(c.n, Math.min(c.n.length, c.o + 1));
+    return [...r.getClientRects()].some(q => x > q.left - 4 && x < q.right + 4 && y > q.top - 3 && y < q.bottom + 3) ? c : null;
+  }
+  // The text between two caret positions, extended to whole words.
+  function anchorText(a, b) {
+    const r = doc.createRange();
+    r.setStart(a.n, a.o); r.setEnd(b.n, b.o);
+    if (r.startContainer !== a.n || r.startOffset !== a.o) [a, b] = [b, a];
+    if (a.n === b.n && a.o > b.o) [a, b] = [b, a];
+    let s = a.o, e = b.o;
+    if (a.n !== b.n || s !== e) {
+      while (s > 0 && /\S/.test(a.n.data[s - 1]) && /\S/.test(a.n.data[s] || ' ')) s--;
+      while (e < b.n.length && e > 0 && /\S/.test(b.n.data[e]) && /\S/.test(b.n.data[e - 1])) e++;
+    }
+    let el = a.n.parentElement; while (!el.contains(b.n)) el = el.parentElement;
+    let pos = 0, S = 0, E = 0, str = '';
+    for (const n of textNodes(el)) { if (n === a.n) S = pos + s; if (n === b.n) E = pos + e; pos += n.length; str += n.data; }
+    return E > S && str.slice(S, E).trim() ? { k: 't', p: pathOf(el), t: el.nodeName, s: S, e: E, q: str.slice(S, E) } : null;
+  }
+  function pieces(el, a) {
+    const ns = textNodes(el), str = ns.map(n => n.data).join('');
+    let s = a.s;
+    if (str.slice(a.s, a.e) !== a.q) {
+      s = -1;
+      for (let i = str.indexOf(a.q); i >= 0; i = str.indexOf(a.q, i + 1)) if (s < 0 || Math.abs(i - a.s) < Math.abs(s - a.s)) s = i;
+      if (s < 0) return null;
+    }
+    const e = s + a.q.length, out = [];
+    let pos = 0;
+    for (const n of ns) {
+      const x = Math.max(s - pos, 0), y = Math.min(e - pos, n.length);
+      if (y > x) out.push({ n, s: x, e: y });
+      pos += n.length;
+    }
+    return out;
+  }
+  function lineRects(ps) {
+    const out = [], r = doc.createRange();
+    for (const p of ps) {
+      if (!/\S/.test(p.n.data.slice(p.s, p.e))) continue;
+      r.setStart(p.n, p.s); r.setEnd(p.n, p.e);
+      for (const q of r.getClientRects()) {
+        if (q.width < 1) continue;
+        const b = box(q), l = out[out.length - 1];
+        const same = l && Math.abs(l.y + l.h / 2 - b.y - b.h / 2) < Math.min(l.h, b.h) / 2 && b.x - (l.x + l.w) < 12 && b.x >= l.x - 1;
+        if (same) out[out.length - 1] = union([l, b]); else out.push(b);
+      }
+    }
+    return out;
+  }
+
+  /* ---- anchoring marks to content ---- */
+  function pathOf(el) {
+    const p = [];
+    for (; el !== doc.body; el = el.parentElement) { if (!el || !el.parentElement) return []; p.unshift([...el.parentElement.children].indexOf(el)); }
+    return p;
+  }
+  function at(x, y) {
+    let e = doc.elementsFromPoint(x, y).find(e => e !== host && doc.body.contains(e)) || doc.body;
+    while (e.ownerSVGElement) e = e.ownerSVGElement;
+    return e;
+  }
+  function pickElement(b, line) {
+    const W = Math.max(b.w, 2), H = Math.max(b.h, 2), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    let best = null, area = Infinity;
+    for (const dy of line ? [0, -12] : [0]) {
+      for (let e = at(cx, cy + dy); e && e !== doc.body && e !== doc.documentElement; e = e.parentElement) {
+        const r = e.getBoundingClientRect(), g = 12;
+        const ox = Math.min(r.right + g, b.x + W) - Math.max(r.left - g, b.x), oy = Math.min(r.bottom + g, b.y + H) - Math.max(r.top - g, b.y);
+        if (ox > 0 && oy > 0 && r.width * r.height > 0 && ox * oy >= .6 * W * H) {
+          if (r.width * r.height < area) { best = e; area = r.width * r.height; }
+          break;
+        }
+      }
+    }
+    return best || doc.body;
+  }
+  // If the mark circles or underlines a few words on one line, anchor it to those words.
+  function wordsIn(el, b, line) {
+    if (el.nodeName.toLowerCase() === 'svg' || el.textContent.length > 8000) return null;
+    const top = b.y - (line ? 20 : 0), r = doc.createRange(), hits = [];
+    for (const n of textNodes(el)) {
+      if (!/\S/.test(n.data)) continue;
+      r.selectNodeContents(n);
+      const q = r.getBoundingClientRect();
+      if (q.right < b.x || q.left > b.x + b.w || q.bottom < top || q.top > b.y + b.h) continue;
+      for (const m of n.data.matchAll(/\S+/g)) {
+        r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        const w = r.getBoundingClientRect(), x = w.left + w.width / 2, y = w.top + w.height / 2;
+        if (w.width && x > b.x && x < b.x + b.w && y > top && y < b.y + b.h) hits.push({ n, s: m.index, e: m.index + m[0].length, r: box(w) });
+      }
+    }
+    if (!hits.length || hits.length > 25) return null;
+    const u = union(hits.map(h => h.r)), f = hits[0], l = hits[hits.length - 1];
+    if (u.h > f.r.h * 1.6 || u.w < b.w * .4 || (!line && u.h < b.h * .2)) return null;
+    return anchorText({ n: f.n, o: f.s }, { n: l.n, o: l.e });
+  }
+  // The word right next to a point (arrow tip, note corner), so the point follows the word, not the whole block.
+  function nearWord(el, [x, y]) {
+    const c = caret(x, y);
+    if (!c || !el.contains(c.n)) return null;
+    let s = c.o, e = c.o;
+    while (s > 0 && /\S/.test(c.n.data[s - 1])) s--;
+    while (e < c.n.length && /\S/.test(c.n.data[e])) e++;
+    if (s === e) return null;
+    const a = anchorText({ n: c.n, o: s }, { n: c.n, o: e }), ls = lineRects([{ n: c.n, s, e }]);
+    if (!a || !ls.length) return null;
+    const r = union(ls), dx = Math.max(r.x - x, 0, x - r.x - r.w), dy = Math.max(r.y - y, 0, y - r.y - r.h);
+    return Math.hypot(dx, dy) < 40 ? { a, r } : null;
+  }
+  // pts in overlay coordinates -> { a: anchor, pts: relative coordinates }
+  function attach(type, pts) {
+    const o = org(), v = pts.map(p => [p[0] + o.x, p[1] + o.y]);
+    let a, r;
+    const offset = type === 'arrow' || type === 'note';
+    if (offset) {
+      const tip = v[v.length - 1], el = at(tip[0], tip[1]), w = nearWord(el, tip);
+      r = w ? w.r : box(el.getBoundingClientRect());
+      a = { ...(w ? w.a : { k: 'e', p: pathOf(el), t: el.nodeName }), m: 'o', f: [n5((tip[0] - r.x) / (r.w || 1)), n5((tip[1] - r.y) / (r.h || 1))] };
+      pts = v.map(p => [n1(p[0] - tip[0]), n1(p[1] - tip[1])]);
+    } else {
+      const b = bounds(v), line = type === 'line' || (b.h < 14 && b.w > 24), el = pickElement(b, line);
+      a = type === 'marker' ? null : wordsIn(el, b, line);
+      const ps = a && pieces(el === doc.body ? doc.body : byPath(a), a);
+      if (ps && ps.length) r = union(lineRects(ps));
+      else { a = { k: 'e', p: pathOf(el), t: el.nodeName }; r = box(el.getBoundingClientRect()); }
+      pts = v.map(p => [n5((p[0] - r.x) / (r.w || 1)), n5((p[1] - r.y) / (r.h || 1))]);
+    }
+    a.r = [r.x - o.x, r.y - o.y, r.w, r.h].map(n1);
+    return { a, pts };
+  }
+  function byPath(a) {
+    let e = doc.body;
+    for (const i of a.p) { e = e.children[i]; if (!e) return null; }
+    return e.nodeName === a.t ? e : null;
+  }
+  function resolve(s) {
+    const c = cache.get(s.a);
+    if (c && c.el.isConnected && (!c.ps || c.ps.every(p => p.n.isConnected && p.n.length >= p.e))) return c;
+    let el = byPath(s.a), ps = null;
+    if (s.a.k === 't') {
+      ps = el && pieces(el, s.a);
+      if (!ps) { el = doc.body; ps = pieces(el, s.a); }
+      if (!ps) return null;
+    }
+    if (!el) return null;
+    const scr = [];
+    for (let e = ps ? ps[0].n.parentElement : el.parentElement; e && e !== doc.body && e !== doc.documentElement; e = e.parentElement)
+      if (/auto|scroll|hidden|clip/.test(win.getComputedStyle(e).overflow)) scr.push(e);
+    const res = { el, ps, scr };
+    cache.set(s.a, res);
+    return res;
+  }
+  // Current position of a mark in overlay coordinates; null if its anchor is hidden (tab, collapsed section...).
+  function place(s, o) {
+    const c = resolve(s);
+    let r, lines, clip = null;
+    if (!c) {
+      if (s.type === 'hl') return null;
+      r = { x: s.a.r[0], y: s.a.r[1], w: s.a.r[2], h: s.a.r[3] };
+    } else {
+      const vis = c.ps ? c.ps[0].n.parentElement : c.el;
+      if (vis.checkVisibility && !vis.checkVisibility({ visibilityProperty: true })) return null;
+      if (c.ps) { lines = lineRects(c.ps); if (!lines.length) return null; r = union(lines); }
+      else { if (!c.el.getClientRects().length) return null; r = box(c.el.getBoundingClientRect()); }
+      for (const e of c.scr) {
+        const q = e.getBoundingClientRect(), cs = win.getComputedStyle(e).overflow;
+        if (r.x >= q.right || r.x + r.w <= q.left || r.y >= q.bottom || r.y + r.h <= q.top) return null;
+        if (/auto|scroll/.test(cs) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) {
+          const g = 8, k = { l: q.left - g, t: q.top - g, r: q.right + g, b: q.bottom + g };
+          clip = clip ? { l: Math.max(clip.l, k.l), t: Math.max(clip.t, k.t), r: Math.min(clip.r, k.r), b: Math.min(clip.b, k.b) } : k;
+        }
+      }
+      r = { x: r.x - o.x, y: r.y - o.y, w: r.w, h: r.h };
+      if (clip) clip = { x: clip.l - o.x, y: clip.t - o.y, w: Math.max(0, clip.r - clip.l), h: Math.max(0, clip.b - clip.t) };
+    }
+    if (s.type === 'hl') return { lines: lines.map(l => ({ x: l.x - o.x, y: l.y - o.y, w: l.w, h: l.h })), clip };
+    const w = r.w || 1, h = r.h || 1;
+    const pts = s.a.m === 'o'
+      ? s.pts.map(p => [r.x + s.a.f[0] * w + p[0], r.y + s.a.f[1] * h + p[1]])
+      : s.pts.map(p => [r.x + p[0] * w, r.y + p[1] * h]);
+    return { pts, clip };
+  }
+
+  /* ---- rendering ---- */
+  const mk = (t, cls, par) => { const e = doc.createElementNS(NS, t); if (cls) e.setAttribute('class', cls); par.appendChild(e); return e; };
+  const set = (e, k, v) => { if (e.getAttribute(k) !== String(v)) e.setAttribute(k, v); };
+  function paint(v, type, color, width, d) {
+    set(v.ink, 'd', d); set(v.hit, 'd', d);
+    if (type === 'hl') { set(v.ink, 'fill', color); set(v.ink, 'fill-opacity', .4); return; }
+    const w = type === 'marker' ? width * 5 : width;
+    set(v.ink, 'stroke', color); set(v.ink, 'stroke-width', w); set(v.ink, 'stroke-opacity', type === 'marker' ? .4 : 1);
+    set(v.hit, 'stroke-width', Math.max(w + 10, 16));
+  }
+  function makeInk(type) {
+    const g = mk('g', type === 'hl' ? 'hl' : '', svg);
+    return { g, hit: mk('path', 'hit', g), ink: mk('path', '', g) };
+  }
+  function drop(id) { const v = nodes.get(id); if (v) { v.g.remove(); if (v.clip) v.clip.remove(); nodes.delete(id); } }
+
+  function render() {
+    if (!host.isConnected) doc.documentElement.appendChild(host);
+    const o = org(), live = new Set(), dw = doc.documentElement.clientWidth;
+    for (const s of shapes) {
+      live.add(s.id);
+      let v = nodes.get(s.id);
+      if (!v) {
+        if (s.type === 'note') { v = { g: doc.createElement('div') }; v.g.className = 'note'; all.appendChild(v.g); } else v = makeInk(s.type);
+        v.g.dataset.id = s.id;
+        nodes.set(s.id, v);
+      }
+      if (editing && editing.id === s.id) continue;
+      const pos = place(s, o);
+      v.g.style.display = pos ? '' : 'none';
+      if (!pos) continue;
+      v.g.classList.toggle('on', sel === s.id);
+      if (s.type === 'note') {
+        if (v.g.textContent !== s.text) v.g.textContent = s.text;
+        placeNote(v.g, pos.pts[0], s.color, dw - o.x);
+        const c = pos.clip, p = pos.pts[0];
+        if (c && (p[0] < c.x || p[0] > c.x + c.w || p[1] < c.y || p[1] > c.y + c.h)) v.g.style.display = 'none';
+        continue;
+      }
+      paint(v, s.type, s.color, s.width, s.type === 'hl' ? rectsPath(pos.lines) : pathFor(s.type, pos.pts));
+      if (pos.clip) {
+        if (!v.clip) { v.clip = mk('clipPath', '', defs); v.clip.id = 'c' + s.id; mk('rect', '', v.clip); v.g.setAttribute('clip-path', `url(#c${s.id})`); }
+        const q = v.clip.firstChild;
+        set(q, 'x', n1(pos.clip.x)); set(q, 'y', n1(pos.clip.y)); set(q, 'width', n1(pos.clip.w)); set(q, 'height', n1(pos.clip.h));
+      } else if (v.clip) { v.clip.remove(); v.clip = null; v.g.removeAttribute('clip-path'); }
+    }
+    for (const id of [...nodes.keys()]) if (!live.has(id)) drop(id);
+  }
+  function placeNote(e, p, color, right) {
+    e.style.borderColor = color;
+    e.style.width = 'max-content';
+    e.style.left = Math.max(0, Math.min(p[0], right - e.offsetWidth - 8)) + 'px';
+    e.style.top = p[1] + 'px';
+  }
+  let queued = false;
+  const later = () => { if (!queued) { queued = true; win.requestAnimationFrame(() => { queued = false; render(); }); } };
+
+  const later2 = () => { later(); win.setTimeout(later, 350); };
+  win.addEventListener('scroll', later, { capture: true, passive: true });
+  win.addEventListener('resize', later);
+  for (const t of ['load', 'transitionend', 'animationend', 'toggle']) win.addEventListener(t, later, true);
+  win.addEventListener('click', later2, true);
+  new win.ResizeObserver(later).observe(doc.body);
+  new win.MutationObserver(later).observe(doc.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  if (doc.fonts) doc.fonts.ready.then(later);
+  // Printing lays the page out again for the paper size: reposition the marks right then, not on the next frame.
+  win.matchMedia('print').addEventListener('change', render);
+  render();
+
+  if (!edit) {
+    const b = doc.createElement('button');
+    b.id = 'tg';
+    const label = () => { b.textContent = shown ? 'Hide marks' : `Show marks (${shapes.length})`; };
+    b.onclick = () => { shown = !shown; all.style.display = shown ? '' : 'none'; label(); };
+    label(); root.appendChild(b);
+    return;
+  }
+
+  /* ---- editing ---- */
+  const css = doc.createElement('style');
+  css.textContent = 'html[data-draw-tool],html[data-draw-tool] *{cursor:crosshair!important;touch-action:none!important}' +
+    'html[data-draw-tool=hl],html[data-draw-tool=hl] *{cursor:text!important}html[data-draw-tool=era],html[data-draw-tool=era] *{cursor:cell!important}';
+  doc.documentElement.appendChild(css);
+
+  const changed = () => { render(); opts.onChange(); };
+  function commit(next) { undo.push(shapes); redo = []; shapes = next; if (sel && !shapes.some(s => s.id === sel)) sel = null; changed(); }
+  function step(from, to) { if (editing) stopEdit(); if (from.length) { to.push(shapes); shapes = from.pop(); sel = null; changed(); } }
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const idOf = e => { const n = e && e.closest && e.closest('[data-id]'); return n ? n.dataset.id : null; };
+  const pt = e => { const o = org(); return [e.clientX - o.x, e.clientY - o.y]; };
+  const stop = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+
+  function startEdit(s, isNew) {
+    if (isNew) { shapes = [...shapes, s]; render(); }
+    const el = nodes.get(s.id).g;
+    sel = null; el.classList.remove('on');
+    editing = { id: s.id, el, isNew };
+    el.setAttribute('contenteditable', 'plaintext-only');
+    el.focus();
+    const r = doc.createRange(); r.selectNodeContents(el); r.collapse(false);
+    const g = win.getSelection(); g.removeAllRanges(); g.addRange(r);
+    el.onblur = stopEdit;
+  }
+  function stopEdit() {
+    if (!editing) return;
+    const { id, el, isNew } = editing, text = el.innerText.replace(/\s+$/, '');
+    editing = null; el.onblur = null;
+    el.removeAttribute('contenteditable'); el.blur();
+    const cur = shapes.find(s => s.id === id);
+    if (isNew) shapes = shapes.filter(s => s.id !== id);
+    if (isNew ? text : text !== cur.text) {
+      if (isNew) commit([...shapes, { ...cur, text }]);
+      else commit(text ? shapes.map(s => s.id === id ? { ...s, text } : s) : shapes.filter(s => s.id !== id));
+    } else render();
+  }
+
+  function onScrollbar(e) {
+    const h = doc.documentElement, t = e.target;
+    if (e.clientX >= h.clientWidth || e.clientY >= win.innerHeight - (win.innerHeight - h.clientHeight > 0 && win.innerHeight - h.clientHeight < 25 ? win.innerHeight - h.clientHeight : 0)) return true;
+    if (!t.clientWidth || t === h || t === doc.body || !/auto|scroll/.test(win.getComputedStyle(t).overflow)) return false;
+    const r = t.getBoundingClientRect();
+    return e.clientX > r.left + t.clientLeft + t.clientWidth || e.clientY > r.top + t.clientTop + t.clientHeight;
+  }
+  function erase(e) {
+    const id = idOf(root.elementFromPoint(e.clientX, e.clientY));
+    if (id && !act.gone.has(id)) { act.gone.add(id); nodes.get(id).g.style.opacity = .15; }
+  }
+  function constrain(type, a, b, shift) {
+    let dx = b[0] - a[0], dy = b[1] - a[1];
+    if (type === 'ellipse' || type === 'rect') {
+      if (shift) { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = m * Math.sign(dx || 1); dy = m * Math.sign(dy || 1); }
+    } else {
+      const len = Math.hypot(dx, dy), an = Math.atan2(dy, dx);
+      if (shift) { const q = Math.round(an / (Math.PI / 4)) * Math.PI / 4; dx = len * Math.cos(q); dy = len * Math.sin(q); }
+      else if (type === 'line' && Math.abs(Math.sin(an)) < .07) dy = 0;
+    }
+    return [a[0] + dx, a[1] + dy];
+  }
+
+  win.addEventListener('pointerdown', e => {
+    const t = e.composedPath()[0];
+    if (editing) {
+      if (t === editing.el || editing.el.contains(t)) return;
+      stopEdit();
+      if (tool !== 'ptr') { stop(e); return; }
+    }
+    if (e.button || onScrollbar(e)) return;
+    if (tool === 'ptr') {
+      const id = idOf(t), s = shapes.find(s => s.id === id);
+      if (sel !== (s ? id : null)) { sel = s ? id : null; render(); }
+      if (!s) return;
+      stop(e); win.focus();
+      const pos = place(s, org());
+      act = { kind: 'move', s, from: pt(e), pts: pos.pts, moved: false };
+    } else {
+      stop(e); win.focus();
+      const p = pt(e);
+      if (tool === 'era') { act = { kind: 'era', gone: new Set() }; erase(e); }
+      else if (tool === 'note') act = { kind: 'note', p };
+      else {
+        const c = tool === 'hl' ? onText(e.clientX, e.clientY) : null;
+        const type = tool === 'hl' ? (c ? 'hl' : 'marker') : tool;
+        act = { kind: 'draw', type, caret: c, start: p, pts: [p], v: makeInk(type) };
+      }
+    }
+    try { doc.documentElement.setPointerCapture(e.pointerId); } catch (_) {}
+  }, true);
+
+  win.addEventListener('pointermove', e => {
+    if (!act) return;
+    stop(e);
+    const p = pt(e);
+    if (act.kind === 'era') return erase(e);
+    if (act.kind === 'move') {
+      const dx = p[0] - act.from[0], dy = p[1] - act.from[1];
+      if (!act.pts || (!act.moved && Math.hypot(dx, dy) < 4)) return;
+      act.moved = true;
+      act.now = act.pts.map(q => [q[0] + dx, q[1] + dy]);
+      const v = nodes.get(act.s.id);
+      if (act.s.type === 'note') placeNote(v.g, act.now[0], act.s.color, 1e6);
+      else paint(v, act.s.type, act.s.color, act.s.width, pathFor(act.s.type, act.now));
+      return;
+    }
+    if (act.kind !== 'draw') return;
+    if (act.type === 'hl') {
+      const c = caret(e.clientX, e.clientY);
+      if (!c) return;
+      act.a = anchorText(act.caret, c);
+      if (!act.a) return paint(act.v, 'hl', style.color, 0, '');
+      const o = org();
+      paint(act.v, 'hl', style.color, 0, rectsPath(lineRects(pieces(byPath(act.a), act.a)).map(l => ({ ...l, x: l.x - o.x, y: l.y - o.y }))));
+      return;
+    }
+    if (act.type === 'pen' || act.type === 'marker') {
+      const l = act.pts[act.pts.length - 1];
+      if (Math.hypot(p[0] - l[0], p[1] - l[1]) < 2) return;
+      act.pts.push(p);
+    } else act.pts = [act.start, constrain(act.type, act.start, p, e.shiftKey)];
+    paint(act.v, act.type, style.color, style.width, pathFor(act.type, act.pts));
+  }, true);
+
+  let tap = {};
+  function finish(e) {
+    if (!act) return;
+    const a = act; act = null;
+    if (e) stop(e);
+    if (a.v) a.v.g.remove();
+    if (a.kind === 'era') {
+      for (const id of a.gone) nodes.get(id).g.style.opacity = '';
+      if (e && a.gone.size) commit(shapes.filter(s => !a.gone.has(s.id)));
+    } else if (a.kind === 'note') {
+      if (e) startEdit({ id: newId(), type: 'note', color: style.color, text: '', ...attach('note', [a.p]) }, true);
+    } else if (a.kind === 'move') {
+      if (e && a.moved) commit(shapes.map(s => s === a.s ? { ...s, ...attach(s.type, a.now) } : s));
+      else {
+        // Detect double clicks here: with the pointer captured, the browser sends dblclick to the page, not to the note.
+        const twice = e && tap.id === a.s.id && e.timeStamp - tap.t < 450;
+        tap = { id: a.s.id, t: e ? e.timeStamp : 0 };
+        if (twice && a.s.type === 'note') startEdit(a.s, false); else render();
+      }
+    } else if (e) {
+      const id = newId(), b = bounds(a.pts);
+      if (a.type === 'hl') { if (a.a) commit([...shapes, { id, type: 'hl', color: style.color, a: a.a }]); }
+      else if (Math.max(b.w, b.h) > 5) commit([...shapes, { id, type: a.type, color: style.color, width: style.width, ...attach(a.type, a.pts) }]);
+    }
+  }
+  win.addEventListener('pointerup', finish, true);
+  win.addEventListener('pointercancel', () => finish(null), true);
+  // While drawing, the report gets no mouse input (no accidental link clicks or text selection).
+  for (const t of ['mousedown', 'mouseup', 'click', 'dblclick', 'dragstart', 'selectstart', 'touchstart'])
+    win.addEventListener(t, e => {
+      if (editing && e.composedPath().includes(editing.el)) return;
+      if (t === 'mousedown' && onScrollbar(e)) return;
+      if (tool !== 'ptr' || idOf(e.composedPath()[0])) stop(e);
+    }, { capture: true, passive: false });
+  for (const t of ['keydown', 'keyup', 'keypress'])
+    root.addEventListener(t, e => { if (editing) { e.stopPropagation(); if (t === 'keydown' && (e.key === 'Escape' || (e.key === 'Enter' && e.ctrlKey))) stopEdit(); } });
+
+  all.dataset.tool = tool;
+  return {
+    get shapes() { return shapes; }, get selected() { return sel; }, get editing() { return !!editing; },
+    get canUndo() { return undo.length > 0; }, get canRedo() { return redo.length > 0; },
+    setTool(t) {
+      stopEdit(); finish(null);
+      tool = t; sel = null; all.dataset.tool = t;
+      if (t === 'ptr') doc.documentElement.removeAttribute('data-draw-tool'); else doc.documentElement.setAttribute('data-draw-tool', t);
+      render();
+    },
+    setStyle(s, apply) {
+      style = { ...style, ...s };
+      if (apply && sel) commit(shapes.map(x => x.id === sel ? { ...x, ...s } : x));
+    },
+    undo() { step(undo, redo); }, redo() { step(redo, undo); },
+    removeSelected() { if (sel) commit(shapes.filter(s => s.id !== sel)); },
+    clear() { stopEdit(); if (shapes.length) commit([]); },
+    escape() { if (act) finish(null); else if (sel) { sel = null; render(); } else return false; return true; },
+    stopEdit
+  };
+}
+</script>
+
+<script>
+/* ========== App shell: opening files, toolbar, saving ========== */
+const $ = id => document.getElementById(id);
+const BEGIN = '<' + '!--DRAW-ON-HTML:BEGIN-->', END = '<' + '!--DRAW-ON-HTML:END-->';
+const OLD_BEGIN = '<' + '!--VE-LEN-HTML:BEGIN-->'; // files saved before the project was renamed
+
+const TOOLS = [
+  ['ptr', 'Pointer', 'v', 'Use the report as usual; click a mark to select, move or delete it', '<path d="m6 3 12 9-5.5 1L16 20l-2.700 1.200-3.300-7L6 18z"/>'],
+  ['ellipse', 'Circle', 'o', 'Drag to draw an oval (hold Shift for a perfect circle)', '<ellipse cx="12" cy="12" rx="9.500" ry="7"/>'],
+  ['pen', 'Pen', 'p', 'Draw freehand', '<path d="m4 20 1-4.500L16.500 4l3.500 3.500L8.500 19zM14 6.500l3.500 3.500"/>'],
+  ['hl', 'Highlight', 'h', 'Drag over text to highlight it; drag over an image to highlight freehand', '<path d="m9 14 7.500-10L21 7.500 13 17zM9 14l-2.500 4H10l3-1M3 21h18"/>'],
+  ['line', 'Line', 'l', 'Underline or draw a straight line', '<path d="M4 20h16M7 4v6a5 5 0 0 0 10 0V4"/>'],
+  ['rect', 'Box', 'r', 'Draw a rectangle (hold Shift for a square)', '<rect x="3" y="5.500" width="18" height="13"/>'],
+  ['arrow', 'Arrow', 'a', 'Drag from the tail to the tip', '<path d="M5 19 19 5M10 5h9v9"/>'],
+  ['note', 'Note', 'n', 'Click where you want the note, then type', '<path d="M4 4h16v12l-4 4H4zM16 20v-4h4M8 9h8M8 13h5"/>'],
+  ['era', 'Eraser', 'e', 'Click or drag across marks to remove them', '<path d="m8 20-5-5L14 4l6.500 6.500L11 20zM8.500 9.500l6.500 6.500M8 20h13"/>']
+];
+const COLORS = [['#d92d27', 'Red'], ['#f08a00', 'Orange'], ['#ffd400', 'Yellow'], ['#1a9b4b', 'Green'], ['#1f6fe5', 'Blue'], ['#1b1b1b', 'Black']];
+const WIDTHS = [[2, 'Thin'], [4, 'Medium'], [7, 'Thick']];
+
+let ann = null, cur = null, tool = 'ellipse', width = 4;
+const colors = { ink: '#d92d27', hl: '#ffd400' }; // the highlighter remembers its own color
+const slot = () => tool === 'hl' ? 'hl' : 'ink';
+
+/* ---- toolbar ---- */
+function button(parent, cls, html, title, fn) {
+  const b = document.createElement('button');
+  b.className = cls; b.innerHTML = html; b.title = title; b.setAttribute('aria-label', title);
+  b.onclick = fn; parent.append(b); return b;
+}
+const toolBtns = TOOLS.map(([id, label, key, tip, icon]) =>
+  button($('tools'), 'tool', `<svg viewBox="0 0 24 24">${icon}</svg><span>${label}</span>`, `${label} (${key.toUpperCase()}): ${tip}`, () => setTool(id)));
+const colorBtns = COLORS.map(([c, n]) => { const b = button($('colors'), 'sw', '<i></i>', n, () => setColor(c)); b.style.setProperty('--c', c); return b; });
+const widthBtns = WIDTHS.map(([w, n]) => { const b = button($('widths'), 'wd', '<i></i>', n + ' line', () => { width = w; ann.setStyle({ width: w }, true); refresh(); }); b.style.setProperty('--h', w + 'px'); return b; });
+
+function setTool(t) { tool = t; ann.setTool(t); ann.setStyle({ color: colors[slot()], width }); refresh(); }
+function setColor(c) { colors[slot()] = c; ann.setStyle({ color: c }, true); refresh(); }
+function refresh() {
+  toolBtns.forEach((b, i) => b.setAttribute('aria-pressed', TOOLS[i][0] === tool));
+  colorBtns.forEach((b, i) => b.setAttribute('aria-pressed', COLORS[i][0] === colors[slot()]));
+  widthBtns.forEach((b, i) => b.setAttribute('aria-pressed', WIDTHS[i][0] === width));
+  $('tools').style.setProperty('--now', /ptr|era/.test(tool) ? 'var(--ink)' : colors[slot()]);
+  $('undo').disabled = !ann.canUndo; $('redo').disabled = !ann.canRedo; $('clear').disabled = !ann.shapes.length;
+  const d = dirty();
+  $('save').disabled = !d;
+  $('state').textContent = d ? 'Not saved' : cur.saved ? 'Saved' : '';
+  document.title = (d ? '• ' : '') + cur.name;
+}
+const dirty = () => !!ann && ann.shapes !== cur.savedShapes;
+
+/* ---- reading files ---- */
+function decode(buf) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(buf);
+  if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(buf);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (_) {}
+  const m = /charset\s*=\s*["']?\s*([\w-]+)/i.exec(new TextDecoder('latin1').decode(b.slice(0, 4096)));
+  try { return new TextDecoder(m ? m[1] : 'windows-1258').decode(buf); } catch (_) { return new TextDecoder('windows-1258').decode(buf); }
+}
+function split(text) {
+  const i = Math.max(text.lastIndexOf(BEGIN), text.lastIndexOf(OLD_BEGIN));
+  if (i >= 0) {
+    const m = /<script type="application\/json"[^>]*>([\s\S]*?)<\/script>/.exec(text.slice(i));
+    try { return { base: text.slice(0, i).replace(/\n$/, ''), shapes: JSON.parse(m[1]).shapes }; } catch (_) {}
+  }
+  return { base: text, shapes: null };
+}
+function hash(s) { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 31) ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
+
+async function openFile(file, handle) {
+  if (!file) return;
+  if (!/\.html?$/i.test(file.name) && file.type !== 'text/html') return toast('Only .html and .htm files can be opened.');
+  if (ann) ann.stopEdit();
+  if (dirty() && !confirm('The open report has marks that are not saved. Open another file anyway?')) return;
+  let text;
+  try { text = decode(await file.arrayBuffer()); } catch (_) { return toast('This file could not be read. It may have been moved or locked.'); }
+  const { base, shapes } = split(text), key = 've:' + file.name + ':' + hash(base);
+  let draft = null;
+  try { draft = JSON.parse(localStorage.getItem(key)); } catch (_) {}
+  // A file that already has marks is saved back to itself; for an original, ask where to save the new copy.
+  cur = { name: file.name, base, key, handle: shapes ? handle : null, embedded: shapes || [], saved: false };
+  await show(draft || cur.embedded);
+  if (draft) toast('Restored the marks you had not saved last time.', 'Discard them', async () => { localStorage.removeItem(key); await show(cur.embedded); });
+}
+
+let opening = 0;
+function show(shapes) {
+  const mine = ++opening;
+  ann = null; hideToast();
+  $('start').hidden = true; $('bar').hidden = false;
+  $('name').textContent = $('name').title = cur.name;
+  const old = $('frame'), f = old.cloneNode(false);
+  f.hidden = false; f.srcdoc = cur.base; old.replaceWith(f);
+  return new Promise(done => {
+    const timer = setInterval(() => {
+      if (mine !== opening) { clearInterval(timer); return done(); }
+      const w = f.contentWindow, d = f.contentDocument;
+      if (!d || d.URL !== 'about:srcdoc' || d.readyState === 'loading' || !d.body) return;
+      clearInterval(timer);
+      cur.savedShapes = shapes === cur.embedded ? shapes : null;
+      ann = createAnnotator(w, shapes, { edit: true, onChange: () => { keepDraft(); refresh(); } });
+      wire(w, d); setTool(tool); done();
+      const check = () => setTimeout(() => { if (mine === opening) checkAssets(d); }, 300);
+      if (d.readyState === 'complete') check(); else w.addEventListener('load', check);
+    }, 30);
+  });
+}
+
+function wire(w, d) {
+  w.addEventListener('keydown', keys);
+  listenDrop(w);
+  // Links in the report: anchors scroll, other links open a new tab so unsaved marks are not lost.
+  w.addEventListener('click', e => {
+    const a = !e.defaultPrevented && e.target.closest && e.target.closest('a[href]');
+    if (!a) return;
+    const h = a.getAttribute('href');
+    if (/^javascript:/i.test(h)) return;
+    e.preventDefault();
+    if (h[0] === '#') {
+      let id = h.slice(1); try { id = decodeURIComponent(id); } catch (_) {}
+      const t = id && (d.getElementById(id) || d.getElementsByName(id)[0]);
+      if (t) t.scrollIntoView({ behavior: 'smooth' }); else if (!id || id === 'top') w.scrollTo({ top: 0, behavior: 'smooth' });
+    } else window.open(a.href, '_blank', 'noopener');
+  });
+}
+function checkAssets(d) {
+  const rel = u => u && !/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(u);
+  const n = [...d.images].filter(i => rel(i.getAttribute('src')) && i.complete && !i.naturalWidth).length +
+            [...d.querySelectorAll('link[rel~=stylesheet]')].filter(l => rel(l.getAttribute('href')) && !l.sheet).length;
+  if (n && $('toast').hidden) toast(`Images or style files that could not be loaded: ${n}. Copy this tool into the same folder as the report and open it from there.`, null, null, 12000);
+}
+
+/* ---- saving ---- */
+function build() {
+  if (!ann.shapes.length) return '\uFEFF' + cur.base;
+  const json = JSON.stringify({ v: 1, shapes: ann.shapes }).replace(/</g, '\\u003c');
+  return '\uFEFF' + cur.base + '\n' + BEGIN + '\n<script type="application/json" id="draw-on-html-data">' + json + '<\/script>\n<script>(' +
+    createAnnotator.toString() + ')(window,JSON.parse(document.getElementById("draw-on-html-data").textContent).shapes,{});<\/script>\n' + END + '\n';
+}
+async function save() {
+  if (!ann) return;
+  ann.stopEdit();
+  if (!dirty()) return;
+  const snap = ann.shapes, blob = new Blob([build()], { type: 'text/html' }), doc = cur;
+  const name = cur.embedded.length || cur.saved ? cur.name : cur.name.replace(/(\.html?)?$/i, ' - marked up.html');
+  try {
+    if (window.showSaveFilePicker) {
+      if (!doc.handle) doc.handle = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'Trang HTML', accept: { 'text/html': ['.html', '.htm'] } }] });
+      const out = await doc.handle.createWritable();
+      await out.write(blob); await out.close();
+      doc.name = doc.handle.name;
+      toast(`Saved to “${doc.name}”.`);
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      doc.name = name;
+      toast(`Downloaded “${name}” to your Downloads folder.`);
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    doc.handle = null;
+    return toast('The file was not saved. Click Save again to choose another location.');
+  }
+  clearTimeout(draftTimer);
+  try { localStorage.removeItem(doc.key); } catch (_) {}
+  doc.saved = true; doc.savedShapes = snap;
+  doc.key = 've:' + doc.name + ':' + hash(doc.base);
+  if (doc !== cur) return;
+  $('name').textContent = $('name').title = doc.name;
+  if (dirty()) keepDraft();
+  refresh();
+}
+
+/* ---- drafts, in case the page is closed by accident ---- */
+let draftTimer;
+function flushDraft() {
+  clearTimeout(draftTimer);
+  if (!ann) return;
+  try { if (dirty()) localStorage.setItem(cur.key, JSON.stringify(ann.shapes)); else localStorage.removeItem(cur.key); } catch (_) {}
+}
+function keepDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(flushDraft, 300); }
+addEventListener('pagehide', flushDraft);
+addEventListener('beforeunload', e => { if (ann) ann.stopEdit(); if (dirty()) e.preventDefault(); });
+
+/* ---- keyboard, drag and drop, messages ---- */
+function keys(e) {
+  if (!ann) return;
+  const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && k === 's') { e.preventDefault(); return save(); }
+  const t = e.composedPath()[0];
+  if (ann.editing || (t.matches && t.matches('input:not([type=file]),textarea,select')) || t.isContentEditable) return;
+  if (ctrl && k === 'z') { e.preventDefault(); return e.shiftKey ? ann.redo() : ann.undo(); }
+  if (ctrl && k === 'y') { e.preventDefault(); return ann.redo(); }
+  if (ctrl || e.altKey) return;
+  if (k === 'delete' || k === 'backspace') { if (ann.selected) { e.preventDefault(); ann.removeSelected(); } return; }
+  if (k === 'escape') { if (!ann.escape()) setTool('ptr'); return; }
+  const f = TOOLS.find(x => x[2] === k);
+  if (f) setTool(f[0]);
+}
+addEventListener('keydown', keys);
+
+function listenDrop(w) {
+  const isFile = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  w.addEventListener('dragover', e => { if (isFile(e)) { e.preventDefault(); document.body.classList.add('over'); } });
+  w.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('over'); });
+  w.addEventListener('drop', async e => {
+    document.body.classList.remove('over');
+    if (!isFile(e)) return;
+    e.preventDefault();
+    const file = e.dataTransfer.files[0], it = e.dataTransfer.items[0];
+    let h = null;
+    try { h = it.getAsFileSystemHandle ? await it.getAsFileSystemHandle() : null; } catch (_) {}
+    openFile(file, h);
+  });
+}
+listenDrop(window);
+
+async function choose() {
+  if (!window.showOpenFilePicker) return $('pick').click();
+  try {
+    const [h] = await showOpenFilePicker({ types: [{ description: 'Trang HTML', accept: { 'text/html': ['.html', '.htm'] } }] });
+    openFile(await h.getFile(), h);
+  } catch (e) { if (e.name !== 'AbortError') $('pick').click(); }
+}
+$('pick').onchange = e => { openFile(e.target.files[0], null); e.target.value = ''; };
+$('open1').onclick = $('open2').onclick = choose;
+$('undo').onclick = () => ann.undo();
+$('redo').onclick = () => ann.redo();
+$('clear').onclick = () => { ann.clear(); toast('All marks cleared.', 'Undo', () => ann.undo()); };
+$('save').onclick = save;
+
+let toastTimer;
+function hideToast() { clearTimeout(toastTimer); $('toast').hidden = true; }
+function toast(msg, act, fn, ms = 6000) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { hideToast(); fn(); }; t.append(b); }
+  clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, ms);
+}
+</script>
+</body>
+</html>
